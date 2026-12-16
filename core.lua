@@ -145,8 +145,16 @@ return function(ctx)
         ["rbxassetid://113691709436161"] = true, -- Slasher swing
         ["rbxassetid://75618342544502"]  = true, -- Killer basic attack
         ["rbxassetid://79310600168078"]  = true, -- Killer frenzy attack
+    }
+    Data.PARRY_LUNGE_ANIMS = {
+        ["rbxassetid://129626174716003"] = true, -- Slasher lunge hold
         ["rbxassetid://93902163029544"]  = true, -- Killer lunge hold
         ["rbxassetid://104540716539347"] = true, -- Killer frenzy lunge hold
+    }
+    Data.PARRY_IGNORE_ANIMS = {
+        ["rbxassetid://111387253672755"] = true, -- Slasher kick
+        ["rbxassetid://114434795600925"] = true, -- Killer kick
+        ["rbxassetid://98704572602731"]  = true, -- Slasher stun
     }
     ctx.Data = Data
 
@@ -161,7 +169,8 @@ return function(ctx)
         autoSkillCheck  = false,
         skillCheckMode  = "Great (102-116)",
         autoParry       = false,
-        parryRange      = 14,
+        parryRange      = 11,
+        parryDelay      = 0,
         parryFaceKiller = true,
         -- Killer
         autoKillerAttack  = false,

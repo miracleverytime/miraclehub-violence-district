@@ -26,8 +26,9 @@ return function(ctx)
 
         local _, parryContent = CreateSectionCard(" Auto Parry (Parrying Dagger)", 2, Colors.Gold)
         CreateToggle(parryContent, "Auto Parry", "autoParry",
-            "Auto-parries nearby Killer swings/attacks using Parrying Dagger")
-        CreateSlider(parryContent, "Parry Range", 6, 25, "parryRange", "m")
+            "Auto-parries nearby Killer swings & lunges using Parrying Dagger")
+        CreateSlider(parryContent, "Parry Range", 5, 18, "parryRange", "m")
+        CreateSlider(parryContent, "Parry Delay", 0, 0.25, "parryDelay", "s")
         CreateToggle(parryContent, "Auto Face Killer", "parryFaceKiller",
             "Faces the Killer before triggering parry")
         CreateActionButton(parryContent, "Test Parry Now", function()

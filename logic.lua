@@ -196,33 +196,82 @@ return function(ctx)
         return true
     end
 
-    local function TriggerParry(killerChar)
+    local function TriggerParry(killerChar, maxDistOverride)
         local char = player.Character
         if not CanUseParry(char) then return false end
         local parryEvent = GetParryRemotes()
         if not parryEvent then return false end
 
         local myRoot = char:FindFirstChild("HumanoidRootPart")
+        local limit = maxDistOverride or States.parryRange or 11
         if killerChar and myRoot then
             local kRoot = killerChar:FindFirstChild("HumanoidRootPart")
             if not kRoot then return false end
             local dist = (kRoot.Position - myRoot.Position).Magnitude
-            if dist > (States.parryRange or 14) then return false end
-            if States.parryFaceKiller then
-                local lookAt = Vector3.new(kRoot.Position.X, myRoot.Position.Y, kRoot.Position.Z)
-                if (lookAt - myRoot.Position).Magnitude > 0.1 then
-                    pcall(function()
-                        myRoot.CFrame = CFrame.new(myRoot.Position, lookAt)
-                    end)
-                end
-            end
+            if dist > limit then return false end
         end
 
-        lastParryFire = os.clock()
-        local ok = pcall(function()
-            parryEvent:FireServer(char)
+        local function doFire()
+            local c = player.Character
+            if not CanUseParry(c) then return end
+            local r = c:FindFirstChild("HumanoidRootPart")
+            if killerChar and r then
+                local kr = killerChar:FindFirstChild("HumanoidRootPart")
+                if kr and States.parryFaceKiller then
+                    local lookAt = Vector3.new(kr.Position.X, r.Position.Y, kr.Position.Z)
+                    if (lookAt - r.Position).Magnitude > 0.1 then
+                        pcall(function()
+                            r.CFrame = CFrame.new(r.Position, lookAt)
+                        end)
+                    end
+                end
+            end
+            lastParryFire = os.clock()
+            pcall(function()
+                parryEvent:FireServer(c)
+            end)
+        end
+
+        local delaySec = tonumber(States.parryDelay) or 0
+        if delaySec > 0.005 then
+            lastParryFire = os.clock()
+            task.delay(delaySec, function()
+                if _G._MiracleHubSession == SESSION and States.autoParry then
+                    lastParryFire = 0
+                    doFire()
+                end
+            end)
+            return true
+        else
+            doFire()
+            return true
+        end
+    end
+
+    local function WatchLungeAndParry(kChar, track)
+        task.spawn(function()
+            local deadline = os.clock() + 0.72
+            local closeDist = math.min(States.parryRange or 11, 9.5)
+            while _G._MiracleHubSession == SESSION and States.autoParry and os.clock() < deadline do
+                if not kChar or not kChar.Parent then return end
+                local myChar = player.Character
+                local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
+                local kRoot = kChar:FindFirstChild("HumanoidRootPart")
+                if myRoot and kRoot then
+                    local dist = (kRoot.Position - myRoot.Position).Magnitude
+                    if dist <= closeDist then
+                        TriggerParry(kChar, closeDist)
+                        return
+                    end
+                end
+                if track and not track.IsPlaying then
+                    -- Lunge hold ended into swing release
+                    TriggerParry(kChar, States.parryRange or 11)
+                    return
+                end
+                task.wait(0.025)
+            end
         end)
-        return ok
     end
 
     function Logic.ManualParry()
@@ -265,7 +314,7 @@ return function(ctx)
         end
     end
 
-    -- Detector 2 & 3: Killer Animator.AnimationPlayed + SwingTrail Watcher
+    -- Detector 2 & 3: Killer Animator.AnimationPlayed (Attack vs Lunge) + SwingTrail Watcher
     local hookedKillers = {}
     local function HookKillerCharacter(kChar)
         if not kChar or hookedKillers[kChar] then return end
@@ -285,11 +334,24 @@ return function(ctx)
                 local animId = anim and anim.AnimationId or ""
                 local animName = (track and track.Name or ""):lower()
 
+                -- Ignore known non-attack animations (kick, stun, wipe, vault, carry)
+                if (Data.PARRY_IGNORE_ANIMS and Data.PARRY_IGNORE_ANIMS[animId])
+                    or animName:find("kick") or animName:find("stun") or animName:find("wipe")
+                    or animName:find("vault") or animName:find("carry") or animName:find("hook") then
+                    return
+                end
+
+                -- Lunge hold: wait until Killer closes distance instead of parrying too early!
+                if (Data.PARRY_LUNGE_ANIMS and Data.PARRY_LUNGE_ANIMS[animId]) or animName:find("lunge") then
+                    WatchLungeAndParry(kChar, track)
+                    return
+                end
+
+                -- Direct attack animation
                 local isAttack = (Data.PARRY_ATTACK_ANIMS and Data.PARRY_ATTACK_ANIMS[animId])
                     or animName:find("attack")
                     or animName:find("slash")
                     or animName:find("swing")
-                    or animName:find("lunge")
                     or animName:find("strike")
 
                 if not isAttack and track then
@@ -298,15 +360,19 @@ return function(ctx)
                         or prio == Enum.AnimationPriority.Action2
                         or prio == Enum.AnimationPriority.Action3
                         or prio == Enum.AnimationPriority.Action4 then
-                        -- Only treat generic Action anims as attacks when Killer is very close & facing us
                         local myChar = player.Character
                         local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
                         local kRoot = kChar:FindFirstChild("HumanoidRootPart")
                         if myRoot and kRoot then
                             local toMe = myRoot.Position - kRoot.Position
-                            if toMe.Magnitude <= (States.parryRange or 14) and toMe.Magnitude > 0.1 then
+                            local dist = toMe.Magnitude
+                            local limit = States.parryRange or 11
+                            -- Within 10 studs, ignore facing angle (handles Killer flicks/spins)
+                            if dist <= math.min(limit, 10) then
+                                isAttack = true
+                            elseif dist <= limit and dist > 0.1 then
                                 local dot = kRoot.CFrame.LookVector:Dot(toMe.Unit)
-                                if dot > 0.35 then
+                                if dot > 0.05 then
                                     isAttack = true
                                 end
                             end
@@ -336,6 +402,44 @@ return function(ctx)
             end
         end
     end
+
+    -- Detector 4: Universal Killer Lunge Velocity Surge (works for ALL Killers regardless of anim ID)
+    local lungeVelConn
+    lungeVelConn = RunService.Heartbeat:Connect(function()
+        if _G._MiracleHubSession ~= SESSION then
+            if lungeVelConn then lungeVelConn:Disconnect() end
+            return
+        end
+        if not States.autoParry then return end
+
+        local myChar = player.Character
+        local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
+        if not myRoot then return end
+        local closeDist = math.min(States.parryRange or 11, 9.5)
+
+        for _, p in ipairs(Players:GetPlayers()) do
+            if p ~= player and p.Team and p.Team.Name == "Killer" and p.Character then
+                local kChar = p.Character
+                if not kChar:GetAttribute("IsStunned") and not kChar:GetAttribute("IsCarrying") then
+                    local kRoot = kChar:FindFirstChild("HumanoidRootPart")
+                    if kRoot then
+                        local toMe = myRoot.Position - kRoot.Position
+                        local dist = toMe.Magnitude
+                        if dist <= closeDist and dist > 0.1 then
+                            local vel = kRoot.AssemblyLinearVelocity
+                            local horizVel = Vector3.new(vel.X, 0, vel.Z)
+                            if horizVel.Magnitude >= 23.5 then
+                                local toMeHoriz = Vector3.new(toMe.X, 0, toMe.Z)
+                                if toMeHoriz.Magnitude > 0.1 and horizVel.Unit:Dot(toMeHoriz.Unit) > 0.55 then
+                                    TriggerParry(kChar, closeDist)
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end)
 
     task.spawn(function()
         while _G._MiracleHubSession == SESSION do
