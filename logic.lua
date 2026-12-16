@@ -11,6 +11,7 @@ return function(ctx)
     local playerGui        = ctx.playerGui
     local UserInputService = ctx.UserInputService
     local RunService       = ctx.RunService
+    local CollectionService = ctx.CollectionService
     local SESSION          = ctx.SESSION
 
     local Notify   = ctx.UI.Notify
@@ -22,6 +23,15 @@ return function(ctx)
     pcall(function() VIM = game:GetService("VirtualInputManager") end)
 
     -- ====================== AUTO SKILL CHECK ======================
+    local function GetSkillCheckKeyCode()
+        local attr = player:GetAttribute("kb_skillcheck")
+        if type(attr) == "string" and #attr > 0 then
+            local ok, kc = pcall(function() return Enum.KeyCode[attr] end)
+            if ok and kc then return kc end
+        end
+        return Enum.KeyCode.Space
+    end
+
     local lastSkillFire = 0
     local skillConn
     skillConn = RunService.RenderStepped:Connect(function()
@@ -53,14 +63,108 @@ return function(ctx)
         if rot >= minRot and rot <= maxRot and (os.clock() - lastSkillFire) > 0.35 then
             lastSkillFire = os.clock()
             if VIM then
+                local kc = GetSkillCheckKeyCode()
                 pcall(function()
-                    VIM:SendKeyEvent(true, Enum.KeyCode.Space, false, game)
-                    task.wait(0.03)
-                    VIM:SendKeyEvent(false, Enum.KeyCode.Space, false, game)
+                    VIM:SendKeyEvent(true, kc, false, game)
+                end)
+                task.delay(0.03, function()
+                    pcall(function()
+                        VIM:SendKeyEvent(false, kc, false, game)
+                    end)
                 end)
             end
         end
     end)
+
+    -- ====================== UNIVERSAL MAP OBJECT SCANNER ======================
+    local _mapCache = {
+        mapRef = nil,
+        lastScan = 0,
+        Generators = {},
+        Pallets = {},
+        Hooks = {},
+        Windows = {},
+        Gates = {},
+    }
+
+    local function RefreshMapCache(force)
+        local map = game.Workspace:FindFirstChild("Map")
+        if not map or #map:GetChildren() == 0 then
+            _mapCache.mapRef = nil
+            _mapCache.Generators = {}
+            _mapCache.Pallets = {}
+            _mapCache.Hooks = {}
+            _mapCache.Windows = {}
+            _mapCache.Gates = {}
+            return _mapCache
+        end
+
+        local now = os.clock()
+        if not force and _mapCache.mapRef == map and (now - _mapCache.lastScan) < 2.5 then
+            return _mapCache
+        end
+
+        local gens, pallets, hooks, windows, gates = {}, {}, {}, {}, {}
+        local seen = {}
+
+        local function addUnique(list, obj)
+            if obj and obj.Parent and not seen[obj] then
+                seen[obj] = true
+                table.insert(list, obj)
+            end
+        end
+
+        -- 1. CollectionService tags (fast & reliable across maps)
+        if CollectionService then
+            pcall(function()
+                for _, obj in ipairs(CollectionService:GetTagged("Generator")) do
+                    if obj:IsA("Model") and obj:IsDescendantOf(map) then
+                        addUnique(gens, obj)
+                    end
+                end
+                for _, obj in ipairs(CollectionService:GetTagged("pallet")) do
+                    if obj:IsA("Model") and obj:IsDescendantOf(map) then
+                        addUnique(pallets, obj)
+                    end
+                end
+            end)
+        end
+
+        -- 2. Universal descendant scan (supports both Map.resources and flat/custom maps)
+        for _, d in ipairs(map:GetDescendants()) do
+            if d:IsA("Model") and not seen[d] then
+                local n = d.Name:lower()
+                if n == "generator" or d:GetAttribute("RepairProgress") ~= nil then
+                    addUnique(gens, d)
+                elseif n:find("pallet") then
+                    addUnique(pallets, d)
+                elseif n == "hook" then
+                    addUnique(hooks, d)
+                elseif n == "window" then
+                    addUnique(windows, d)
+                elseif n == "gate" or n == "exitlever" or n:find("exitgate") then
+                    -- Prefer parent Gate model over nested ExitLever to avoid duplicate markers
+                    if not (d.Parent and d.Parent:IsA("Model") and d.Parent.Name:lower() == "gate") then
+                        addUnique(gates, d)
+                    end
+                end
+            end
+        end
+
+        _mapCache.mapRef = map
+        _mapCache.lastScan = now
+        _mapCache.Generators = gens
+        _mapCache.Pallets = pallets
+        _mapCache.Hooks = hooks
+        _mapCache.Windows = windows
+        _mapCache.Gates = gates
+        return _mapCache
+    end
+
+    function Logic.GetMapObjects(category, force)
+        local cache = RefreshMapCache(force)
+        return cache[category] or {}
+    end
 
     -- ====================== TELEPORT HELPERS ======================
     local function GetModelPos(obj)
@@ -75,7 +179,7 @@ return function(ctx)
         return nil
     end
 
-    function Logic.TeleportToNearest(folderName, label, filterFn)
+    function Logic.TeleportToNearest(category, label, filterFn)
         local char = player.Character
         local root = char and char:FindFirstChild("HumanoidRootPart")
         if not root then
@@ -83,23 +187,21 @@ return function(ctx)
             return
         end
 
-        local map = game.Workspace:FindFirstChild("Map")
-        local resources = map and map:FindFirstChild("resources")
-        local folder = resources and resources:FindFirstChild(folderName)
-        if not folder then
-            Notify("Teleport", folderName .. " not found (not in match?)", Colors.Warning, 3)
+        local list = Logic.GetMapObjects(category, true)
+        if #list == 0 then
+            Notify("Teleport", label .. " not found (not in match?)", Colors.Warning, 3)
             return
         end
 
         local bestObj, bestDist = nil, math.huge
-        for _, child in ipairs(folder:GetChildren()) do
-            if not filterFn or filterFn(child) then
-                local pos = GetModelPos(child)
+        for _, obj in ipairs(list) do
+            if obj.Parent and (not filterFn or filterFn(obj)) then
+                local pos = GetModelPos(obj)
                 if pos then
                     local d = (pos - root.Position).Magnitude
                     if d < bestDist then
                         bestDist = d
-                        bestObj = child
+                        bestObj = obj
                     end
                 end
             end
@@ -186,52 +288,58 @@ return function(ctx)
             end
         end
 
-        -- 2. Map Object ESP
+        -- 2. Map Object ESP (Universal across all maps)
         local map = game.Workspace:FindFirstChild("Map")
-        local resources = map and map:FindFirstChild("resources")
-        if not resources then return end
+        if not map or #map:GetChildren() == 0 then return end
 
-        local function handleFolder(folderName, enabled, formatFn)
-            local folder = resources:FindFirstChild(folderName)
-            if not folder then return end
-            if not enabled then
-                ClearESPIn(folder)
-                return
-            end
-            for _, obj in ipairs(folder:GetChildren()) do
-                local part = obj:IsA("BasePart") and obj or (obj:IsA("Model") and (obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart", true)))
-                if part then
-                    local distStr = myPos and string.format(" [%.0fm]", (part.Position - myPos).Magnitude) or ""
-                    local text, col = formatFn(obj, distStr)
-                    if text then
-                        SetBillboardESP(part, ESP_TAG, text, col)
-                    else
-                        local old = part:FindFirstChild(ESP_TAG)
-                        if old then old:Destroy() end
+        local cache = RefreshMapCache(false)
+
+        local function handleCategory(list, enabled, formatFn)
+            for _, obj in ipairs(list) do
+                if obj and obj.Parent then
+                    local part = obj:IsA("BasePart") and obj or (obj:IsA("Model") and (obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart", true)))
+                    if part then
+                        if not enabled then
+                            local old = part:FindFirstChild(ESP_TAG)
+                            if old then old:Destroy() end
+                        else
+                            local distStr = myPos and string.format(" [%.0fm]", (part.Position - myPos).Magnitude) or ""
+                            local text, col = formatFn(obj, distStr)
+                            if text then
+                                SetBillboardESP(part, ESP_TAG, text, col)
+                            else
+                                local old = part:FindFirstChild(ESP_TAG)
+                                if old then old:Destroy() end
+                            end
+                        end
                     end
                 end
             end
         end
 
-        handleFolder("Generators", States.espGenerators, function(gen, dist)
+        handleCategory(cache.Generators, States.espGenerators, function(gen, dist)
             local completed = gen:GetAttribute("Completed") == true
             local pct = math.floor(tonumber(gen:GetAttribute("RepairProgress")) or 0)
-            if completed then
+            if completed or pct >= 100 then
                 return "GEN [DONE]" .. dist, Colors.Success
             end
             return string.format("GEN [%d%%]%s", pct, dist), Colors.Warning
         end)
 
-        handleFolder("Pallets", States.espPallets, function(_, dist)
+        handleCategory(cache.Pallets, States.espPallets, function(_, dist)
             return "PALLET" .. dist, Colors.Gold
         end)
 
-        handleFolder("Hooks", States.espHooks, function(_, dist)
+        handleCategory(cache.Hooks, States.espHooks, function(_, dist)
             return "HOOK" .. dist, Colors.Rainbow
         end)
 
-        handleFolder("Windows", States.espWindows, function(_, dist)
+        handleCategory(cache.Windows, States.espWindows, function(_, dist)
             return "WINDOW" .. dist, Colors.Electric
+        end)
+
+        handleCategory(cache.Gates, States.espGates, function(_, dist)
+            return "EXIT GATE" .. dist, Colors.Frozen
         end)
     end
 
@@ -287,12 +395,31 @@ return function(ctx)
             lighting.Ambient        = defaults.Ambient
             lighting.OutdoorAmbient = defaults.OutdoorAmbient
         end
+        local atm = lighting:FindFirstChildOfClass("Atmosphere")
+        if atm and (not Logic._atmosphereDefaults or Logic._atmosphereDefaults.ref ~= atm) then
+            Logic._atmosphereDefaults = {
+                ref     = atm,
+                Density = atm.Density,
+                Haze    = atm.Haze,
+                Glare   = atm.Glare,
+            }
+        end
         if States.noFog then
             lighting.FogEnd   = 100000
             lighting.FogStart = 100000
+            if atm then
+                atm.Density = 0
+                atm.Haze    = 0
+                atm.Glare   = 0
+            end
         else
             lighting.FogEnd   = defaults.FogEnd
             lighting.FogStart = defaults.FogStart
+            if atm and Logic._atmosphereDefaults and Logic._atmosphereDefaults.ref == atm then
+                atm.Density = Logic._atmosphereDefaults.Density
+                atm.Haze    = Logic._atmosphereDefaults.Haze
+                atm.Glare   = Logic._atmosphereDefaults.Glare
+            end
         end
         if States.noShadows then
             lighting.GlobalShadows = false

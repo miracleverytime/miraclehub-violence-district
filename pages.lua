@@ -39,6 +39,9 @@ return function(ctx)
         CreateActionButton(tpContent, "Teleport to Nearest Hook", function()
             Logic.TeleportToNearest("Hooks", "Hook")
         end, Colors.Rainbow)
+        CreateActionButton(tpContent, "Teleport to Nearest Exit Gate", function()
+            Logic.TeleportToNearest("Gates", "Exit Gate")
+        end, Colors.Frozen)
     end)
 
     -- ====================== PAGE 2: VISUALS & ESP ======================
@@ -55,6 +58,7 @@ return function(ctx)
         CreateToggle(objEspContent, "Pallet ESP", "espPallets")
         CreateToggle(objEspContent, "Hook ESP", "espHooks")
         CreateToggle(objEspContent, "Window ESP", "espWindows")
+        CreateToggle(objEspContent, "Exit Gate ESP", "espGates")
 
         local _, worldContent = CreateSectionCard(" World & Lighting", 3, Colors.Electric)
         CreateToggle(worldContent, "No Darkness Overlay", "noDarkness",

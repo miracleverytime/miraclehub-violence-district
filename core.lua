@@ -93,8 +93,8 @@ return function(ctx)
 
     -- ====================== SEARCH KEYWORDS ======================
     ctx.SEARCH_ITEMS = {
-        {"skill", "Survivor"}, {"check", "Survivor"}, {"gen", "Survivor"}, {"generator", "Survivor"}, {"pallet", "Survivor"}, {"teleport", "Survivor"},
-        {"esp", "Visuals"}, {"killer", "Visuals"}, {"survivor", "Visuals"}, {"hook", "Visuals"}, {"window", "Visuals"}, {"darkness", "Visuals"}, {"bright", "Visuals"},
+        {"skill", "Survivor"}, {"check", "Survivor"}, {"gen", "Survivor"}, {"generator", "Survivor"}, {"pallet", "Survivor"}, {"gate", "Survivor"}, {"exit", "Survivor"}, {"teleport", "Survivor"},
+        {"esp", "Visuals"}, {"killer", "Visuals"}, {"survivor", "Visuals"}, {"hook", "Visuals"}, {"window", "Visuals"}, {"gate", "Visuals"}, {"darkness", "Visuals"}, {"bright", "Visuals"},
         {"walk", "Misc"}, {"speed", "Misc"}, {"fly", "Misc"}, {"jump", "Misc"},
         {"settings", "Settings"}, {"config", "Settings"}, {"ultralow", "Settings"},
     }
@@ -102,7 +102,7 @@ return function(ctx)
     -- ====================== ACTIVE LOOPS TRACKING ======================
     ctx.ACTIVE_LOOP_KEYS = {
         "autoSkillCheck",
-        "espKiller", "espSurvivors", "espGenerators", "espPallets", "espHooks", "espWindows",
+        "espKiller", "espSurvivors", "espGenerators", "espPallets", "espHooks", "espWindows", "espGates",
         "noDarkness", "fullBright", "noFog", "noShadows",
         "fly", "lockWalkSpeed", "lockJumpPower", "infiniteJump", "antiAfk",
     }
@@ -114,6 +114,7 @@ return function(ctx)
         espPallets     = "Pallet ESP",
         espHooks       = "Hook ESP",
         espWindows     = "Window ESP",
+        espGates       = "Exit Gate ESP",
         noDarkness     = "No Darkness",
         fullBright     = "Full Bright",
         noFog          = "No Fog",
@@ -150,6 +151,7 @@ return function(ctx)
         espPallets      = false,
         espHooks        = false,
         espWindows      = false,
+        espGates        = false,
         noDarkness      = false,
         fullBright      = false,
         brightness      = 5,
