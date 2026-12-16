@@ -685,6 +685,13 @@ return function(ctx)
     end)
 
     -- ====================== NO DARKNESS + VISUALS + MOVEMENT LOCK ======================
+    local wasNoDarkness    = false
+    local wasFullBright    = false
+    local wasNoFog         = false
+    local wasNoShadows     = false
+    local wasLockWalkSpeed = false
+    local wasLockJumpPower = false
+
     local heartbeatConn
     heartbeatConn = RunService.Heartbeat:Connect(function()
         if _G._MiracleHubSession ~= SESSION then
@@ -692,47 +699,58 @@ return function(ctx)
             return
         end
 
-        -- No Darkness GUI
+        -- No Darkness GUI (only touch when ON, restore once on OFF)
         local darkGui = playerGui:FindFirstChild("Darkness")
-        if darkGui and darkGui:IsA("ScreenGui") then
-            if States.noDarkness then
+        if States.noDarkness then
+            if darkGui and darkGui:IsA("ScreenGui") then
                 darkGui.Enabled = false
-            elseif darkGui.Enabled == false then
+            end
+            wasNoDarkness = true
+        elseif wasNoDarkness then
+            wasNoDarkness = false
+            if darkGui and darkGui:IsA("ScreenGui") then
                 darkGui.Enabled = true
             end
         end
 
         local lighting = game:GetService("Lighting")
-        if not Logic._lightingDefaults then
-            Logic._lightingDefaults = {
-                Brightness     = lighting.Brightness,
-                Ambient        = lighting.Ambient,
-                OutdoorAmbient = lighting.OutdoorAmbient,
-                FogStart       = lighting.FogStart,
-                FogEnd         = lighting.FogEnd,
-                GlobalShadows  = lighting.GlobalShadows,
-            }
-        end
-        local defaults = Logic._lightingDefaults
         if States.fullBright then
+            if not wasFullBright then
+                Logic._brightDefaults = {
+                    Brightness     = lighting.Brightness,
+                    Ambient        = lighting.Ambient,
+                    OutdoorAmbient = lighting.OutdoorAmbient,
+                }
+            end
             lighting.Brightness     = States.brightness
             lighting.Ambient        = Color3.fromRGB(255, 255, 255)
             lighting.OutdoorAmbient = Color3.fromRGB(255, 255, 255)
-        else
-            lighting.Brightness     = defaults.Brightness
-            lighting.Ambient        = defaults.Ambient
-            lighting.OutdoorAmbient = defaults.OutdoorAmbient
+            wasFullBright = true
+        elseif wasFullBright then
+            wasFullBright = false
+            if Logic._brightDefaults then
+                lighting.Brightness     = Logic._brightDefaults.Brightness
+                lighting.Ambient        = Logic._brightDefaults.Ambient
+                lighting.OutdoorAmbient = Logic._brightDefaults.OutdoorAmbient
+            end
         end
+
         local atm = lighting:FindFirstChildOfClass("Atmosphere")
-        if atm and (not Logic._atmosphereDefaults or Logic._atmosphereDefaults.ref ~= atm) then
-            Logic._atmosphereDefaults = {
-                ref     = atm,
-                Density = atm.Density,
-                Haze    = atm.Haze,
-                Glare   = atm.Glare,
-            }
-        end
         if States.noFog then
+            if not wasNoFog then
+                Logic._fogDefaults = {
+                    FogStart = lighting.FogStart,
+                    FogEnd   = lighting.FogEnd,
+                }
+                if atm then
+                    Logic._atmosphereDefaults = {
+                        ref     = atm,
+                        Density = atm.Density,
+                        Haze    = atm.Haze,
+                        Glare   = atm.Glare,
+                    }
+                end
+            end
             lighting.FogEnd   = 100000
             lighting.FogStart = 100000
             if atm then
@@ -740,48 +758,70 @@ return function(ctx)
                 atm.Haze    = 0
                 atm.Glare   = 0
             end
-        else
-            lighting.FogEnd   = defaults.FogEnd
-            lighting.FogStart = defaults.FogStart
+            wasNoFog = true
+        elseif wasNoFog then
+            wasNoFog = false
+            if Logic._fogDefaults then
+                lighting.FogEnd   = Logic._fogDefaults.FogEnd
+                lighting.FogStart = Logic._fogDefaults.FogStart
+            end
             if atm and Logic._atmosphereDefaults and Logic._atmosphereDefaults.ref == atm then
                 atm.Density = Logic._atmosphereDefaults.Density
                 atm.Haze    = Logic._atmosphereDefaults.Haze
                 atm.Glare   = Logic._atmosphereDefaults.Glare
             end
         end
+
         if States.noShadows then
+            if not wasNoShadows then
+                Logic._shadowDefault = lighting.GlobalShadows
+            end
             lighting.GlobalShadows = false
-        else
-            lighting.GlobalShadows = defaults.GlobalShadows
+            wasNoShadows = true
+        elseif wasNoShadows then
+            wasNoShadows = false
+            if Logic._shadowDefault ~= nil then
+                lighting.GlobalShadows = Logic._shadowDefault
+            end
         end
 
-        if humanoid and not Logic._humanoidDefaults then
-            Logic._humanoidDefaults = {
-                WalkSpeed    = humanoid.WalkSpeed,
-                JumpPower    = humanoid.UseJumpPower and humanoid.JumpPower or nil,
-                JumpHeight   = (not humanoid.UseJumpPower) and humanoid.JumpHeight or nil,
-                UseJumpPower = humanoid.UseJumpPower,
-            }
-        end
-        local humDefaults = Logic._humanoidDefaults
-
+        -- Movement Lock: ONLY touch Humanoid.WalkSpeed / JumpPower when toggle is ON!
+        -- Restoring every frame when OFF breaks Shift-sprint & dynamic game speed.
         if States.lockWalkSpeed and humanoid then
+            if not wasLockWalkSpeed then
+                Logic._walkSpeedDefault = humanoid.WalkSpeed
+            end
             humanoid.WalkSpeed = States.walkSpeed
-        elseif humanoid and humDefaults then
-            humanoid.WalkSpeed = humDefaults.WalkSpeed
+            wasLockWalkSpeed = true
+        elseif wasLockWalkSpeed then
+            wasLockWalkSpeed = false
+            if humanoid and Logic._walkSpeedDefault then
+                humanoid.WalkSpeed = Logic._walkSpeedDefault
+            end
         end
 
         if States.lockJumpPower and humanoid then
+            if not wasLockJumpPower then
+                Logic._jumpDefaults = {
+                    JumpPower    = humanoid.UseJumpPower and humanoid.JumpPower or nil,
+                    JumpHeight   = (not humanoid.UseJumpPower) and humanoid.JumpHeight or nil,
+                    UseJumpPower = humanoid.UseJumpPower,
+                }
+            end
             if humanoid.UseJumpPower then
                 humanoid.JumpPower = States.jumpPower
             else
                 humanoid.JumpHeight = (States.jumpPower * States.jumpPower) / (2 * 196.2)
             end
-        elseif humanoid and humDefaults then
-            if humanoid.UseJumpPower and humDefaults.JumpPower then
-                humanoid.JumpPower = humDefaults.JumpPower
-            elseif not humanoid.UseJumpPower and humDefaults.JumpHeight then
-                humanoid.JumpHeight = humDefaults.JumpHeight
+            wasLockJumpPower = true
+        elseif wasLockJumpPower then
+            wasLockJumpPower = false
+            if humanoid and Logic._jumpDefaults then
+                if humanoid.UseJumpPower and Logic._jumpDefaults.JumpPower then
+                    humanoid.JumpPower = Logic._jumpDefaults.JumpPower
+                elseif not humanoid.UseJumpPower and Logic._jumpDefaults.JumpHeight then
+                    humanoid.JumpHeight = Logic._jumpDefaults.JumpHeight
+                end
             end
         end
     end)
@@ -937,7 +977,8 @@ return function(ctx)
         humanoid = char:WaitForChild("Humanoid")
         ctx.humanoid = humanoid
         flyBody = nil
-        Logic._humanoidDefaults = nil
+        Logic._walkSpeedDefault = nil
+        Logic._jumpDefaults = nil
         parryCooldownUntil = 0
         parryPermanentLock = false
     end)
