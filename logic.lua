@@ -350,6 +350,115 @@ return function(ctx)
         end
     end)
 
+    -- ====================== KILLER AUTO SWING / LUNGE ======================
+    local lastKillerAttack = 0
+
+    local function FindNearestAliveSurvivor(maxRange)
+        local myChar = player.Character
+        local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
+        if not myRoot then return nil, math.huge end
+
+        local bestChar, bestDist = nil, maxRange or math.huge
+        for _, p in ipairs(Players:GetPlayers()) do
+            if p ~= player and p.Team and p.Team.Name == "Survivors" and p.Character then
+                local sc = p.Character
+                local sHum = sc:FindFirstChildOfClass("Humanoid")
+                local sRoot = sc:FindFirstChild("HumanoidRootPart")
+                if sHum and sRoot and sHum.Health > 0
+                    and not sc:GetAttribute("Knocked")
+                    and not sc:GetAttribute("IsHooked")
+                    and not sc:GetAttribute("IsCarried") then
+                    local d = (sRoot.Position - myRoot.Position).Magnitude
+                    if d < bestDist then
+                        bestDist = d
+                        bestChar = sc
+                    end
+                end
+            end
+        end
+        return bestChar, bestDist
+    end
+
+    function Logic.TeleportToNearestSurvivor()
+        local myChar = player.Character
+        local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
+        if not myRoot then
+            Notify("Killer", "Character not ready!", Colors.Error, 2.5)
+            return
+        end
+        local target, dist = FindNearestAliveSurvivor(math.huge)
+        if target then
+            local tRoot = target:FindFirstChild("HumanoidRootPart")
+            if tRoot then
+                myRoot.CFrame = tRoot.CFrame * CFrame.new(0, 0, 3.5)
+                Notify("Killer", string.format("Teleported to %s (%.0fm)", target.Name, dist), Colors.Success, 2.5)
+                return
+            end
+        end
+        Notify("Killer", "No valid Survivor found.", Colors.Warning, 2.5)
+    end
+
+    task.spawn(function()
+        while _G._MiracleHubSession == SESSION do
+            if States.autoKillerAttack and VIM then
+                local teamName = player.Team and player.Team.Name or ""
+                local myChar = player.Character
+                local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
+                local mf = ctx.MainFrame
+                local hubBlocking = (not ctx.isMobile) and mf ~= nil and mf.Parent ~= nil and mf.Visible and (not ctx.Sidebar or ctx.Sidebar.Visible)
+
+                if teamName == "Killer" and myChar and myRoot and not hubBlocking
+                    and not myChar:GetAttribute("IsStunned")
+                    and not myChar:GetAttribute("IsCarrying")
+                    and not myChar:GetAttribute("Immobile")
+                    and (os.clock() - lastKillerAttack) >= 1.35 then
+                    local target = FindNearestAliveSurvivor(States.killerAttackRange or 13)
+                    if target then
+                        local tRoot = target:FindFirstChild("HumanoidRootPart")
+                        if tRoot then
+                            lastKillerAttack = os.clock()
+                            if States.killerAutoFace then
+                                local lookAt = Vector3.new(tRoot.Position.X, myRoot.Position.Y, tRoot.Position.Z)
+                                if (lookAt - myRoot.Position).Magnitude > 0.1 then
+                                    pcall(function() myRoot.CFrame = CFrame.new(myRoot.Position, lookAt) end)
+                                end
+                            end
+
+                            local cam = workspace.CurrentCamera
+                            local vx = cam and math.floor(cam.ViewportSize.X * 0.5) or 500
+                            local vy = cam and math.floor(cam.ViewportSize.Y * 0.5) or 300
+                            local isLunge = States.killerAttackMode ~= "Quick Swing (Tap)"
+
+                            pcall(function()
+                                VIM:SendMouseButtonEvent(vx, vy, 0, true, game, 1)
+                            end)
+
+                            if isLunge then
+                                local tEnd = os.clock() + 0.36
+                                while os.clock() < tEnd and _G._MiracleHubSession == SESSION do
+                                    if States.killerAutoFace and myRoot.Parent and tRoot.Parent then
+                                        local lAt = Vector3.new(tRoot.Position.X, myRoot.Position.Y, tRoot.Position.Z)
+                                        if (lAt - myRoot.Position).Magnitude > 0.1 then
+                                            pcall(function() myRoot.CFrame = CFrame.new(myRoot.Position, lAt) end)
+                                        end
+                                    end
+                                    task.wait(0.03)
+                                end
+                            else
+                                task.wait(0.04)
+                            end
+
+                            pcall(function()
+                                VIM:SendMouseButtonEvent(vx, vy, 0, false, game, 1)
+                            end)
+                        end
+                    end
+                end
+            end
+            task.wait(0.08)
+        end
+    end)
+
     -- ====================== AUTO SKILL CHECK ======================
     local function GetSkillCheckKeyCode()
         local attr = player:GetAttribute("kb_skillcheck")
@@ -546,8 +655,39 @@ return function(ctx)
         Notify("Teleport", "No valid " .. label .. " found.", Colors.Warning, 3)
     end
 
-    -- ====================== ESP HELPERS ======================
-    local ESP_TAG = "MiracleVD_ESP"
+    -- ====================== PALLET STATE HELPER ======================
+    function Logic.GetPalletState(pallet)
+        if not pallet or not pallet.Parent then return "BROKEN" end
+        local attr = pallet:GetAttribute("PalletState")
+        if type(attr) == "string" then
+            local low = attr:lower()
+            if low == "broken" or low == "destroyed" then return "BROKEN" end
+            if low == "dropped" or low == "down" or low == "used" then return "DROPPED" end
+            if low == "intact" or low == "up" or low == "standing" then return "INTACT" end
+        end
+        if pallet:GetAttribute("BreakthroughSmashed") or pallet:GetAttribute("PursuitSmashed") or pallet:GetAttribute("Broken") == true then
+            return "BROKEN"
+        end
+        if pallet:GetAttribute("Dropped") == true or pallet:GetAttribute("IsDropped") == true then
+            return "DROPPED"
+        end
+        local intactModel = pallet:FindFirstChild("Intact")
+        if intactModel then
+            local anyVisible = false
+            for _, d in ipairs(intactModel:GetDescendants()) do
+                if d:IsA("BasePart") and d.Transparency < 0.95 then
+                    anyVisible = true
+                    break
+                end
+            end
+            if not anyVisible then return "BROKEN" end
+        end
+        return "INTACT"
+    end
+
+    -- ====================== ESP & CHAMS HELPERS ======================
+    local ESP_TAG   = "MiracleVD_ESP"
+    local CHAMS_TAG = "MiracleVD_Chams"
 
     local function SetBillboardESP(adornee, tagName, text, color)
         if not adornee or not adornee.Parent then return end
@@ -555,7 +695,7 @@ return function(ctx)
         if not bb then
             bb = Instance.new("BillboardGui")
             bb.Name = tagName
-            bb.Size = UDim2.new(0, 150, 0, 36)
+            bb.Size = UDim2.new(0, 165, 0, 36)
             bb.AlwaysOnTop = true
             bb.StudsOffset = Vector3.new(0, 2.5, 0)
             bb.Adornee = adornee
@@ -577,10 +717,32 @@ return function(ctx)
         end
     end
 
+    local function SetHighlightESP(targetModel, color, fillTrans)
+        if not targetModel or not targetModel.Parent then return end
+        local hl = targetModel:FindFirstChild(CHAMS_TAG)
+        if not hl then
+            hl = Instance.new("Highlight")
+            hl.Name = CHAMS_TAG
+            hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+            hl.OutlineTransparency = 0.05
+            hl.Adornee = targetModel
+            hl.Parent = targetModel
+        end
+        hl.FillColor = color
+        hl.OutlineColor = color
+        hl.FillTransparency = fillTrans or 0.55
+    end
+
+    local function RemoveHighlightESP(targetModel)
+        if not targetModel then return end
+        local hl = targetModel:FindFirstChild(CHAMS_TAG)
+        if hl then pcall(function() hl:Destroy() end) end
+    end
+
     local function ClearESPIn(container)
         if not container then return end
         for _, d in ipairs(container:GetDescendants()) do
-            if d.Name == ESP_TAG then
+            if d.Name == ESP_TAG or d.Name == CHAMS_TAG then
                 pcall(function() d:Destroy() end)
             end
         end
@@ -591,10 +753,11 @@ return function(ctx)
         local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
         local myPos = myRoot and myRoot.Position
 
-        -- 1. Player ESP (Killer & Survivors)
+        -- 1. Player ESP + Chams (Killer & Survivors)
         for _, p in ipairs(Players:GetPlayers()) do
             if p ~= player and p.Character then
-                local root = p.Character:FindFirstChild("HumanoidRootPart")
+                local char = p.Character
+                local root = char:FindFirstChild("HumanoidRootPart")
                 local teamName = p.Team and p.Team.Name or ""
                 local showKiller = States.espKiller and teamName == "Killer"
                 local showSurv = States.espSurvivors and teamName == "Survivors"
@@ -602,27 +765,43 @@ return function(ctx)
                 if root and (showKiller or showSurv) then
                     local distStr = myPos and string.format(" [%.0fm]", (root.Position - myPos).Magnitude) or ""
                     if showKiller then
-                        SetBillboardESP(root, ESP_TAG, "[KILLER] " .. p.DisplayName .. distStr, Colors.Error)
+                        local kCol = Color3.fromRGB(255, 65, 65)
+                        SetBillboardESP(root, ESP_TAG, "[KILLER] " .. p.DisplayName .. distStr, kCol)
+                        if States.espChams then
+                            SetHighlightESP(char, kCol, 0.45)
+                        else
+                            RemoveHighlightESP(char)
+                        end
                     else
-                        local knocked = p.Character:GetAttribute("Knocked")
-                        local hooks = p.Character:GetAttribute("HookCount") or 0
-                        local status = knocked and " (DOWN)" or (hooks > 0 and (" (H" .. hooks .. ")") or "")
-                        SetBillboardESP(root, ESP_TAG, p.DisplayName .. status .. distStr, Colors.Success)
+                        local knocked = char:GetAttribute("Knocked")
+                        local hooked = char:GetAttribute("IsHooked")
+                        local hooks = char:GetAttribute("HookCount") or 0
+                        local status = hooked and " (HOOKED)" or (knocked and " (DOWN)" or (hooks > 0 and (" (H" .. hooks .. ")") or ""))
+                        local sCol = hooked and Colors.Rainbow or (knocked and Colors.Warning or Colors.Success)
+                        SetBillboardESP(root, ESP_TAG, p.DisplayName .. status .. distStr, sCol)
+                        if States.espChams then
+                            SetHighlightESP(char, sCol, 0.55)
+                        else
+                            RemoveHighlightESP(char)
+                        end
                     end
-                elseif root then
-                    local old = root:FindFirstChild(ESP_TAG)
-                    if old then old:Destroy() end
+                else
+                    if root then
+                        local old = root:FindFirstChild(ESP_TAG)
+                        if old then old:Destroy() end
+                    end
+                    RemoveHighlightESP(char)
                 end
             end
         end
 
-        -- 2. Map Object ESP (Universal across all maps)
+        -- 2. Map Object ESP + Chams (Universal across all maps)
         local map = game.Workspace:FindFirstChild("Map")
         if not map or #map:GetChildren() == 0 then return end
 
         local cache = RefreshMapCache(false)
 
-        local function handleCategory(list, enabled, formatFn)
+        local function handleCategory(list, enabled, allowChams, formatFn)
             for _, obj in ipairs(list) do
                 if obj and obj.Parent then
                     local part = obj:IsA("BasePart") and obj or (obj:IsA("Model") and (obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart", true)))
@@ -630,14 +809,21 @@ return function(ctx)
                         if not enabled then
                             local old = part:FindFirstChild(ESP_TAG)
                             if old then old:Destroy() end
+                            RemoveHighlightESP(obj)
                         else
                             local distStr = myPos and string.format(" [%.0fm]", (part.Position - myPos).Magnitude) or ""
                             local text, col = formatFn(obj, distStr)
                             if text then
                                 SetBillboardESP(part, ESP_TAG, text, col)
+                                if allowChams and States.espChams then
+                                    SetHighlightESP(obj, col, 0.65)
+                                else
+                                    RemoveHighlightESP(obj)
+                                end
                             else
                                 local old = part:FindFirstChild(ESP_TAG)
                                 if old then old:Destroy() end
+                                RemoveHighlightESP(obj)
                             end
                         end
                     end
@@ -645,7 +831,7 @@ return function(ctx)
             end
         end
 
-        handleCategory(cache.Generators, States.espGenerators, function(gen, dist)
+        handleCategory(cache.Generators, States.espGenerators, true, function(gen, dist)
             local completed = gen:GetAttribute("Completed") == true
             local pct = math.floor(tonumber(gen:GetAttribute("RepairProgress")) or 0)
             if completed or pct >= 100 then
@@ -654,19 +840,26 @@ return function(ctx)
             return string.format("GEN [%d%%]%s", pct, dist), Colors.Warning
         end)
 
-        handleCategory(cache.Pallets, States.espPallets, function(_, dist)
-            return "PALLET" .. dist, Colors.Gold
+        handleCategory(cache.Pallets, States.espPallets, true, function(pallet, dist)
+            local st = Logic.GetPalletState(pallet)
+            if st == "BROKEN" then
+                if States.hideBrokenPallets then return nil, nil end
+                return "PALLET [BROKEN]" .. dist, Colors.TextMuted
+            elseif st == "DROPPED" then
+                return "PALLET [DROPPED]" .. dist, Colors.Warning
+            end
+            return "PALLET [INTACT]" .. dist, Colors.Gold
         end)
 
-        handleCategory(cache.Hooks, States.espHooks, function(_, dist)
+        handleCategory(cache.Hooks, States.espHooks, false, function(_, dist)
             return "HOOK" .. dist, Colors.Rainbow
         end)
 
-        handleCategory(cache.Windows, States.espWindows, function(_, dist)
+        handleCategory(cache.Windows, States.espWindows, false, function(_, dist)
             return "WINDOW" .. dist, Colors.Electric
         end)
 
-        handleCategory(cache.Gates, States.espGates, function(_, dist)
+        handleCategory(cache.Gates, States.espGates, true, function(_, dist)
             return "EXIT GATE" .. dist, Colors.Frozen
         end)
     end

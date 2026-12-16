@@ -41,7 +41,12 @@ return function(ctx)
             end)
         end, Colors.Warning)
         CreateActionButton(tpContent, "Teleport to Nearest Pallet", function()
-            Logic.TeleportToNearest("Pallets", "Pallet")
+            Logic.TeleportToNearest("Pallets", "Intact Pallet", function(pallet)
+                if ctx.States.hideBrokenPallets then
+                    return Logic.GetPalletState(pallet) ~= "BROKEN"
+                end
+                return true
+            end)
         end, Colors.Gold)
         CreateActionButton(tpContent, "Teleport to Nearest Window", function()
             Logic.TeleportToNearest("Windows", "Window")
@@ -54,18 +59,44 @@ return function(ctx)
         end, Colors.Frozen)
     end)
 
-    -- ====================== PAGE 2: VISUALS & ESP ======================
+    -- ====================== PAGE 2: KILLER ======================
+    ctx.registerPage("Killer", function()
+        local _, atkContent = CreateSectionCard(" Auto Swing / Auto Lunge", 1, Colors.Error)
+        CreateToggle(atkContent, "Auto Swing / Lunge", "autoKillerAttack",
+            "Automatically swings or lunges when a Survivor enters range (minimized)")
+        CreateDropdown(atkContent, "Attack Mode", Data.KILLER_ATTACK_MODES, "killerAttackMode")
+        CreateSlider(atkContent, "Attack Range", 5, 22, "killerAttackRange", "m")
+        CreateToggle(atkContent, "Auto Face Survivor", "killerAutoFace",
+            "Faces target Survivor during swing / lunge")
+
+        local _, utilContent = CreateSectionCard(" Killer Teleports", 2, Colors.Warning)
+        CreateActionButton(utilContent, "Teleport to Nearest Survivor", function()
+            Logic.TeleportToNearestSurvivor()
+        end, Colors.Error)
+        CreateActionButton(utilContent, "Teleport to Nearest Unfinished Gen", function()
+            Logic.TeleportToNearest("Generators", "Unfinished Generator", function(gen)
+                return gen:GetAttribute("Completed") ~= true
+            end)
+        end, Colors.Warning)
+    end)
+
+    -- ====================== PAGE 3: VISUALS & ESP ======================
     ctx.registerPage("Visuals", function()
-        local _, playerEspContent = CreateSectionCard(" Player ESP", 1, Colors.Error)
+        local _, playerEspContent = CreateSectionCard(" Player ESP & Chams", 1, Colors.Error)
+        CreateToggle(playerEspContent, "Highlight / Chams (Through Walls)", "espChams",
+            "Adds glowing through-wall silhouettes to active ESP targets")
         CreateToggle(playerEspContent, "Killer ESP", "espKiller",
             "Shows Killer name and distance through walls")
         CreateToggle(playerEspContent, "Survivor ESP", "espSurvivors",
-            "Shows Survivors, Downed/Hook count, and distance")
+            "Shows Survivors, Downed/Hooked status, and distance")
 
         local _, objEspContent = CreateSectionCard(" Object ESP", 2, Colors.Warning)
         CreateToggle(objEspContent, "Generator ESP (with %)", "espGenerators",
             "Shows Generator repair progress % and completion status")
-        CreateToggle(objEspContent, "Pallet ESP", "espPallets")
+        CreateToggle(objEspContent, "Pallet ESP (Intact / Dropped)", "espPallets",
+            "Shows pallet state: [INTACT], [DROPPED], or [BROKEN]")
+        CreateToggle(objEspContent, "Hide Broken Pallets", "hideBrokenPallets",
+            "Hides broken pallets from ESP and Pallet Teleport")
         CreateToggle(objEspContent, "Hook ESP", "espHooks")
         CreateToggle(objEspContent, "Window ESP", "espWindows")
         CreateToggle(objEspContent, "Exit Gate ESP", "espGates")

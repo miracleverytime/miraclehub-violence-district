@@ -86,6 +86,7 @@ return function(ctx)
     -- ====================== NAVIGATION DEFINITION (DATA-DRIVEN) ======================
     ctx.PAGES_CONFIG = {
         { name = "Survivor", icon = "rbxassetid://94453083847569",  unicode = "\226\154\153", section = "MAIN" },
+        { name = "Killer",   icon = "rbxassetid://138507780718324", unicode = "\226\154\148", section = "MAIN" },
         { name = "Visuals",  icon = "rbxassetid://119728161663428", unicode = "\226\151\142", section = "MAIN" },
         { name = "Misc",     icon = "rbxassetid://84735219386165",  unicode = "\226\152\134", section = "MISC" },
         { name = "Settings", icon = "rbxassetid://70852659887126",  unicode = "\226\154\153", section = "MISC" },
@@ -94,37 +95,40 @@ return function(ctx)
     -- ====================== SEARCH KEYWORDS ======================
     ctx.SEARCH_ITEMS = {
         {"skill", "Survivor"}, {"check", "Survivor"}, {"parry", "Survivor"}, {"dagger", "Survivor"}, {"tangkis", "Survivor"}, {"gen", "Survivor"}, {"generator", "Survivor"}, {"pallet", "Survivor"}, {"gate", "Survivor"}, {"exit", "Survivor"}, {"teleport", "Survivor"},
-        {"esp", "Visuals"}, {"killer", "Visuals"}, {"survivor", "Visuals"}, {"hook", "Visuals"}, {"window", "Visuals"}, {"gate", "Visuals"}, {"darkness", "Visuals"}, {"bright", "Visuals"},
+        {"swing", "Killer"}, {"lunge", "Killer"}, {"attack", "Killer"}, {"killer", "Killer"},
+        {"esp", "Visuals"}, {"chams", "Visuals"}, {"highlight", "Visuals"}, {"survivor", "Visuals"}, {"hook", "Visuals"}, {"window", "Visuals"}, {"gate", "Visuals"}, {"broken", "Visuals"}, {"darkness", "Visuals"}, {"bright", "Visuals"},
         {"walk", "Misc"}, {"speed", "Misc"}, {"fly", "Misc"}, {"jump", "Misc"},
         {"settings", "Settings"}, {"config", "Settings"}, {"ultralow", "Settings"}, {"cursor", "Settings"}, {"mouse", "Settings"},
     }
 
     -- ====================== ACTIVE LOOPS TRACKING ======================
     ctx.ACTIVE_LOOP_KEYS = {
-        "autoSkillCheck", "autoParry",
-        "espKiller", "espSurvivors", "espGenerators", "espPallets", "espHooks", "espWindows", "espGates",
+        "autoSkillCheck", "autoParry", "autoKillerAttack",
+        "espChams", "espKiller", "espSurvivors", "espGenerators", "espPallets", "espHooks", "espWindows", "espGates",
         "noDarkness", "fullBright", "noFog", "noShadows",
         "fly", "lockWalkSpeed", "lockJumpPower", "infiniteJump", "antiAfk",
     }
     ctx.ACTIVE_LOOP_LABELS = {
-        autoSkillCheck = "Auto Skill Check",
-        autoParry      = "Auto Parry",
-        espKiller      = "Killer ESP",
-        espSurvivors   = "Survivor ESP",
-        espGenerators  = "Generator ESP",
-        espPallets     = "Pallet ESP",
-        espHooks       = "Hook ESP",
-        espWindows     = "Window ESP",
-        espGates       = "Exit Gate ESP",
-        noDarkness     = "No Darkness",
-        fullBright     = "Full Bright",
-        noFog          = "No Fog",
-        noShadows      = "No Shadows",
-        fly            = "Fly",
-        lockWalkSpeed  = "Lock Walk Speed",
-        lockJumpPower  = "Lock Jump Power",
-        infiniteJump   = "Infinite Jump",
-        antiAfk        = "Anti AFK",
+        autoSkillCheck   = "Auto Skill Check",
+        autoParry        = "Auto Parry",
+        autoKillerAttack = "Auto Swing / Lunge",
+        espChams         = "Highlight / Chams",
+        espKiller        = "Killer ESP",
+        espSurvivors     = "Survivor ESP",
+        espGenerators    = "Generator ESP",
+        espPallets       = "Pallet ESP",
+        espHooks         = "Hook ESP",
+        espWindows       = "Window ESP",
+        espGates         = "Exit Gate ESP",
+        noDarkness       = "No Darkness",
+        fullBright       = "Full Bright",
+        noFog            = "No Fog",
+        noShadows        = "No Shadows",
+        fly              = "Fly",
+        lockWalkSpeed    = "Lock Walk Speed",
+        lockJumpPower    = "Lock Jump Power",
+        infiniteJump     = "Infinite Jump",
+        antiAfk          = "Anti AFK",
     }
 
     -- ====================== GAME DATA (VERIFIED VIA MCP) ======================
@@ -132,6 +136,10 @@ return function(ctx)
     Data.SKILL_CHECK_MODES = {
         "Great (102-116)",
         "Good (116-159)",
+    }
+    Data.KILLER_ATTACK_MODES = {
+        "Lunge (Hold)",
+        "Quick Swing (Tap)",
     }
     Data.PARRY_ATTACK_ANIMS = {
         ["rbxassetid://113691709436161"] = true, -- Slasher swing
@@ -155,14 +163,21 @@ return function(ctx)
         autoParry       = false,
         parryRange      = 14,
         parryFaceKiller = true,
+        -- Killer
+        autoKillerAttack  = false,
+        killerAttackMode  = "Lunge (Hold)",
+        killerAttackRange = 13,
+        killerAutoFace    = true,
         -- Visuals / ESP
-        espKiller       = false,
-        espSurvivors    = false,
-        espGenerators   = false,
-        espPallets      = false,
-        espHooks        = false,
-        espWindows      = false,
-        espGates        = false,
+        espChams          = false,
+        espKiller         = false,
+        espSurvivors      = false,
+        espGenerators     = false,
+        espPallets        = false,
+        hideBrokenPallets = true,
+        espHooks          = false,
+        espWindows        = false,
+        espGates          = false,
         noDarkness      = false,
         fullBright      = false,
         brightness      = 5,
