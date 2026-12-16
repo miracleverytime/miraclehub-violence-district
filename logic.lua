@@ -1,0 +1,490 @@
+-- ======================================================================
+-- Miracle Hub — logic.lua  [VIOLENCE DISTRICT]
+-- Game logic + automation + ESP module.
+-- ======================================================================
+
+return function(ctx)
+    local Players          = ctx.Players
+    local Colors           = ctx.Colors
+    local States           = ctx.States
+    local player           = ctx.player
+    local playerGui        = ctx.playerGui
+    local UserInputService = ctx.UserInputService
+    local RunService       = ctx.RunService
+    local SESSION          = ctx.SESSION
+
+    local Notify   = ctx.UI.Notify
+    local humanoid = ctx.humanoid
+
+    local Logic = {}
+
+    local VIM = nil
+    pcall(function() VIM = game:GetService("VirtualInputManager") end)
+
+    -- ====================== AUTO SKILL CHECK ======================
+    local lastSkillFire = 0
+    local skillConn
+    skillConn = RunService.RenderStepped:Connect(function()
+        if _G._MiracleHubSession ~= SESSION then
+            if skillConn then skillConn:Disconnect() end
+            return
+        end
+        if not States.autoSkillCheck then return end
+
+        local gui = playerGui:FindFirstChild("SkillCheckPromptGui")
+        local check = gui and gui:FindFirstChild("Check")
+        if not check or not check.Visible then return end
+
+        local line = check:FindFirstChild("Line")
+        local goal = check:FindFirstChild("Goal")
+        if not line or not goal then return end
+
+        local rot = line.Rotation
+        local goalRot = goal.Rotation
+        local minRot, maxRot
+        if States.skillCheckMode == "Good (116-159)" then
+            minRot = 117 + goalRot
+            maxRot = 155 + goalRot
+        else
+            minRot = 103 + goalRot
+            maxRot = 115 + goalRot
+        end
+
+        if rot >= minRot and rot <= maxRot and (os.clock() - lastSkillFire) > 0.35 then
+            lastSkillFire = os.clock()
+            if VIM then
+                pcall(function()
+                    VIM:SendKeyEvent(true, Enum.KeyCode.Space, false, game)
+                    task.wait(0.03)
+                    VIM:SendKeyEvent(false, Enum.KeyCode.Space, false, game)
+                end)
+            end
+        end
+    end)
+
+    -- ====================== TELEPORT HELPERS ======================
+    local function GetModelPos(obj)
+        if obj:IsA("BasePart") then return obj.Position end
+        if obj:IsA("Model") then
+            if obj.PrimaryPart then return obj.PrimaryPart.Position end
+            local ok, cf = pcall(function() return obj:GetPivot() end)
+            if ok and cf then return cf.Position end
+            local part = obj:FindFirstChildWhichIsA("BasePart", true)
+            if part then return part.Position end
+        end
+        return nil
+    end
+
+    function Logic.TeleportToNearest(folderName, label, filterFn)
+        local char = player.Character
+        local root = char and char:FindFirstChild("HumanoidRootPart")
+        if not root then
+            Notify("Teleport", "Character not ready!", Colors.Error, 3)
+            return
+        end
+
+        local map = game.Workspace:FindFirstChild("Map")
+        local resources = map and map:FindFirstChild("resources")
+        local folder = resources and resources:FindFirstChild(folderName)
+        if not folder then
+            Notify("Teleport", folderName .. " not found (not in match?)", Colors.Warning, 3)
+            return
+        end
+
+        local bestObj, bestDist = nil, math.huge
+        for _, child in ipairs(folder:GetChildren()) do
+            if not filterFn or filterFn(child) then
+                local pos = GetModelPos(child)
+                if pos then
+                    local d = (pos - root.Position).Magnitude
+                    if d < bestDist then
+                        bestDist = d
+                        bestObj = child
+                    end
+                end
+            end
+        end
+
+        if bestObj then
+            local pos = GetModelPos(bestObj)
+            if pos then
+                root.CFrame = CFrame.new(pos + Vector3.new(0, 4.5, 0))
+                Notify("Teleport", string.format("Teleported to %s (%.0fm)", label, bestDist), Colors.Success, 2.5)
+                return
+            end
+        end
+        Notify("Teleport", "No valid " .. label .. " found.", Colors.Warning, 3)
+    end
+
+    -- ====================== ESP HELPERS ======================
+    local ESP_TAG = "MiracleVD_ESP"
+
+    local function SetBillboardESP(adornee, tagName, text, color)
+        if not adornee or not adornee.Parent then return end
+        local bb = adornee:FindFirstChild(tagName)
+        if not bb then
+            bb = Instance.new("BillboardGui")
+            bb.Name = tagName
+            bb.Size = UDim2.new(0, 150, 0, 36)
+            bb.AlwaysOnTop = true
+            bb.StudsOffset = Vector3.new(0, 2.5, 0)
+            bb.Adornee = adornee
+            bb.Parent = adornee
+
+            local lbl = Instance.new("TextLabel")
+            lbl.Name = "Label"
+            lbl.Size = UDim2.new(1, 0, 1, 0)
+            lbl.BackgroundTransparency = 1
+            lbl.TextStrokeTransparency = 0.2
+            lbl.TextSize = 12
+            lbl.Font = Enum.Font.GothamBold
+            lbl.Parent = bb
+        end
+        local lbl = bb:FindFirstChild("Label")
+        if lbl then
+            lbl.Text = text
+            lbl.TextColor3 = color
+        end
+    end
+
+    local function ClearESPIn(container)
+        if not container then return end
+        for _, d in ipairs(container:GetDescendants()) do
+            if d.Name == ESP_TAG then
+                pcall(function() d:Destroy() end)
+            end
+        end
+    end
+
+    local function UpdateAllESP()
+        local myChar = player.Character
+        local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
+        local myPos = myRoot and myRoot.Position
+
+        -- 1. Player ESP (Killer & Survivors)
+        for _, p in ipairs(Players:GetPlayers()) do
+            if p ~= player and p.Character then
+                local root = p.Character:FindFirstChild("HumanoidRootPart")
+                local teamName = p.Team and p.Team.Name or ""
+                local showKiller = States.espKiller and teamName == "Killer"
+                local showSurv = States.espSurvivors and teamName == "Survivors"
+
+                if root and (showKiller or showSurv) then
+                    local distStr = myPos and string.format(" [%.0fm]", (root.Position - myPos).Magnitude) or ""
+                    if showKiller then
+                        SetBillboardESP(root, ESP_TAG, "[KILLER] " .. p.DisplayName .. distStr, Colors.Error)
+                    else
+                        local knocked = p.Character:GetAttribute("Knocked")
+                        local hooks = p.Character:GetAttribute("HookCount") or 0
+                        local status = knocked and " (DOWN)" or (hooks > 0 and (" (H" .. hooks .. ")") or "")
+                        SetBillboardESP(root, ESP_TAG, p.DisplayName .. status .. distStr, Colors.Success)
+                    end
+                elseif root then
+                    local old = root:FindFirstChild(ESP_TAG)
+                    if old then old:Destroy() end
+                end
+            end
+        end
+
+        -- 2. Map Object ESP
+        local map = game.Workspace:FindFirstChild("Map")
+        local resources = map and map:FindFirstChild("resources")
+        if not resources then return end
+
+        local function handleFolder(folderName, enabled, formatFn)
+            local folder = resources:FindFirstChild(folderName)
+            if not folder then return end
+            if not enabled then
+                ClearESPIn(folder)
+                return
+            end
+            for _, obj in ipairs(folder:GetChildren()) do
+                local part = obj:IsA("BasePart") and obj or (obj:IsA("Model") and (obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart", true)))
+                if part then
+                    local distStr = myPos and string.format(" [%.0fm]", (part.Position - myPos).Magnitude) or ""
+                    local text, col = formatFn(obj, distStr)
+                    if text then
+                        SetBillboardESP(part, ESP_TAG, text, col)
+                    else
+                        local old = part:FindFirstChild(ESP_TAG)
+                        if old then old:Destroy() end
+                    end
+                end
+            end
+        end
+
+        handleFolder("Generators", States.espGenerators, function(gen, dist)
+            local completed = gen:GetAttribute("Completed") == true
+            local pct = math.floor(tonumber(gen:GetAttribute("RepairProgress")) or 0)
+            if completed then
+                return "GEN [DONE]" .. dist, Colors.Success
+            end
+            return string.format("GEN [%d%%]%s", pct, dist), Colors.Warning
+        end)
+
+        handleFolder("Pallets", States.espPallets, function(_, dist)
+            return "PALLET" .. dist, Colors.Gold
+        end)
+
+        handleFolder("Hooks", States.espHooks, function(_, dist)
+            return "HOOK" .. dist, Colors.Rainbow
+        end)
+
+        handleFolder("Windows", States.espWindows, function(_, dist)
+            return "WINDOW" .. dist, Colors.Electric
+        end)
+    end
+
+    task.spawn(function()
+        while _G._MiracleHubSession == SESSION do
+            pcall(UpdateAllESP)
+            task.wait(0.4)
+        end
+        -- Cleanup ESP on session end
+        for _, p in ipairs(Players:GetPlayers()) do
+            if p.Character then ClearESPIn(p.Character) end
+        end
+        local map = game.Workspace:FindFirstChild("Map")
+        if map then ClearESPIn(map) end
+    end)
+
+    -- ====================== NO DARKNESS + VISUALS + MOVEMENT LOCK ======================
+    local heartbeatConn
+    heartbeatConn = RunService.Heartbeat:Connect(function()
+        if _G._MiracleHubSession ~= SESSION then
+            if heartbeatConn then heartbeatConn:Disconnect() end
+            return
+        end
+
+        -- No Darkness GUI
+        local darkGui = playerGui:FindFirstChild("Darkness")
+        if darkGui and darkGui:IsA("ScreenGui") then
+            if States.noDarkness then
+                darkGui.Enabled = false
+            elseif darkGui.Enabled == false then
+                darkGui.Enabled = true
+            end
+        end
+
+        local lighting = game:GetService("Lighting")
+        if not Logic._lightingDefaults then
+            Logic._lightingDefaults = {
+                Brightness     = lighting.Brightness,
+                Ambient        = lighting.Ambient,
+                OutdoorAmbient = lighting.OutdoorAmbient,
+                FogStart       = lighting.FogStart,
+                FogEnd         = lighting.FogEnd,
+                GlobalShadows  = lighting.GlobalShadows,
+            }
+        end
+        local defaults = Logic._lightingDefaults
+        if States.fullBright then
+            lighting.Brightness     = States.brightness
+            lighting.Ambient        = Color3.fromRGB(255, 255, 255)
+            lighting.OutdoorAmbient = Color3.fromRGB(255, 255, 255)
+        else
+            lighting.Brightness     = defaults.Brightness
+            lighting.Ambient        = defaults.Ambient
+            lighting.OutdoorAmbient = defaults.OutdoorAmbient
+        end
+        if States.noFog then
+            lighting.FogEnd   = 100000
+            lighting.FogStart = 100000
+        else
+            lighting.FogEnd   = defaults.FogEnd
+            lighting.FogStart = defaults.FogStart
+        end
+        if States.noShadows then
+            lighting.GlobalShadows = false
+        else
+            lighting.GlobalShadows = defaults.GlobalShadows
+        end
+
+        if humanoid and not Logic._humanoidDefaults then
+            Logic._humanoidDefaults = {
+                WalkSpeed    = humanoid.WalkSpeed,
+                JumpPower    = humanoid.UseJumpPower and humanoid.JumpPower or nil,
+                JumpHeight   = (not humanoid.UseJumpPower) and humanoid.JumpHeight or nil,
+                UseJumpPower = humanoid.UseJumpPower,
+            }
+        end
+        local humDefaults = Logic._humanoidDefaults
+
+        if States.lockWalkSpeed and humanoid then
+            humanoid.WalkSpeed = States.walkSpeed
+        elseif humanoid and humDefaults then
+            humanoid.WalkSpeed = humDefaults.WalkSpeed
+        end
+
+        if States.lockJumpPower and humanoid then
+            if humanoid.UseJumpPower then
+                humanoid.JumpPower = States.jumpPower
+            else
+                humanoid.JumpHeight = (States.jumpPower * States.jumpPower) / (2 * 196.2)
+            end
+        elseif humanoid and humDefaults then
+            if humanoid.UseJumpPower and humDefaults.JumpPower then
+                humanoid.JumpPower = humDefaults.JumpPower
+            elseif not humanoid.UseJumpPower and humDefaults.JumpHeight then
+                humanoid.JumpHeight = humDefaults.JumpHeight
+            end
+        end
+    end)
+
+    -- ====================== FLY (GENERIC) ======================
+    local flyBody = nil
+    local flyConn
+    flyConn = RunService.Heartbeat:Connect(function()
+        if _G._MiracleHubSession ~= SESSION then
+            if flyBody then flyBody:Destroy() flyBody = nil end
+            if flyConn then flyConn:Disconnect() end
+            return
+        end
+        if States.fly and player.Character then
+            local root = player.Character:FindFirstChild("HumanoidRootPart")
+            if root then
+                if not flyBody or not flyBody.Parent then
+                    flyBody = Instance.new("BodyVelocity")
+                    flyBody.MaxForce = Vector3.new(1e6, 1e6, 1e6)
+                    flyBody.Parent = root
+                end
+                local vel = Vector3.new()
+                local cam = game:GetService("Workspace").CurrentCamera
+                local cf = cam.CFrame
+                if not ctx.isMobile then
+                    if UserInputService:IsKeyDown(Enum.KeyCode.W) then vel += cf.LookVector end
+                    if UserInputService:IsKeyDown(Enum.KeyCode.S) then vel -= cf.LookVector end
+                    if UserInputService:IsKeyDown(Enum.KeyCode.A) then vel -= cf.RightVector end
+                    if UserInputService:IsKeyDown(Enum.KeyCode.D) then vel += cf.RightVector end
+                    if UserInputService:IsKeyDown(Enum.KeyCode.Space) then vel += Vector3.new(0, 1, 0) end
+                    if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) then vel -= Vector3.new(0, 1, 0) end
+                end
+                flyBody.Velocity = vel.Magnitude > 0 and vel.Unit * States.flySpeed or Vector3.new()
+            end
+        else
+            if flyBody then flyBody:Destroy() flyBody = nil end
+        end
+    end)
+
+    -- Infinite jump
+    UserInputService.JumpRequest:Connect(function()
+        if _G._MiracleHubSession == SESSION and States.infiniteJump and humanoid then
+            humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
+        end
+    end)
+
+    -- ====================== ANTI AFK (GENERIC) ======================
+    local VirtualUser = game:GetService("VirtualUser")
+    Logic._antiAfkStats = {
+        lastTriggerTime = 0,
+        triggerCount    = 0,
+        lastMethod      = "none",
+        active          = false,
+        nextTriggerIn   = 60,
+        skippedActive   = 0,
+    }
+    local _afkStats = Logic._antiAfkStats
+    local _lastRealInput = os.clock()
+    local _IDLE_THRESHOLD = 300
+
+    UserInputService.InputBegan:Connect(function(input)
+        local t = input.UserInputType
+        if t == Enum.UserInputType.Keyboard
+            or t == Enum.UserInputType.MouseButton1
+            or t == Enum.UserInputType.MouseButton2
+            or t == Enum.UserInputType.MouseButton3
+            or t == Enum.UserInputType.Touch
+            or t == Enum.UserInputType.Gamepad1 then
+            _lastRealInput = os.clock()
+        end
+    end)
+
+    UserInputService.InputChanged:Connect(function(input)
+        local t = input.UserInputType
+        if t == Enum.UserInputType.MouseMovement
+            or t == Enum.UserInputType.MouseWheel
+            or t == Enum.UserInputType.Touch then
+            _lastRealInput = os.clock()
+        end
+    end)
+
+    local function TriggerAntiAfk()
+        local success = false
+        if VIM then
+            pcall(function()
+                VIM:SendKeyEvent(true,  Enum.KeyCode.LeftShift, false, game)
+                task.wait(0.05)
+                VIM:SendKeyEvent(false, Enum.KeyCode.LeftShift, false, game)
+                success = true
+                _afkStats.lastMethod = "VirtualInputManager"
+            end)
+        end
+        if not success then
+            pcall(function()
+                local cam = workspace.CurrentCamera
+                if cam then
+                    if VirtualUser.CaptureController then
+                        VirtualUser:CaptureController()
+                    end
+                    VirtualUser:Button2Down(Vector2.new(0, 0), cam.CFrame)
+                    task.wait(0.05)
+                    VirtualUser:Button2Up(Vector2.new(0, 0), cam.CFrame)
+                    success = true
+                    _afkStats.lastMethod = "VirtualUser.Button2"
+                end
+            end)
+        end
+        if success then
+            _afkStats.lastTriggerTime = os.clock()
+            _afkStats.triggerCount    = _afkStats.triggerCount + 1
+        end
+    end
+
+    local ANTI_AFK_INTERVAL = 60
+    task.spawn(function()
+        _afkStats.active = true
+        local countdown  = ANTI_AFK_INTERVAL
+
+        while _G._MiracleHubSession == SESSION do
+            task.wait(1)
+            if States.antiAfk then
+                countdown = countdown - 1
+                _afkStats.nextTriggerIn = math.max(countdown, 0)
+                if countdown <= 0 then
+                    countdown = ANTI_AFK_INTERVAL
+                    local idleSec = os.clock() - _lastRealInput
+                    if idleSec >= _IDLE_THRESHOLD then
+                        TriggerAntiAfk()
+                    else
+                        _afkStats.skippedActive = _afkStats.skippedActive + 1
+                    end
+                end
+            else
+                countdown = ANTI_AFK_INTERVAL
+                _afkStats.nextTriggerIn = ANTI_AFK_INTERVAL
+            end
+        end
+        _afkStats.active = false
+    end)
+
+    player.Idled:Connect(function()
+        if _G._MiracleHubSession == SESSION and States.antiAfk then
+            TriggerAntiAfk()
+        end
+    end)
+
+    ctx._triggerAntiAfk = TriggerAntiAfk
+
+    -- ====================== CHARACTER RESPAWN HANDLER ======================
+    player.CharacterAdded:Connect(function(char)
+        if _G._MiracleHubSession ~= SESSION then return end
+        ctx.character = char
+        humanoid = char:WaitForChild("Humanoid")
+        ctx.humanoid = humanoid
+        flyBody = nil
+        Logic._humanoidDefaults = nil
+    end)
+
+    ctx.Logic = Logic
+    return ctx
+end
