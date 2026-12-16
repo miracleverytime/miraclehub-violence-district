@@ -107,6 +107,249 @@ return function(ctx)
         end)
     end
 
+    -- ====================== AUTO PARRY (PARRYING DAGGER) ======================
+    local Data = ctx.Data
+    local ReplicatedStorage = ctx.ReplicatedStorage
+    local parryCooldownUntil = 0
+    local parryPermanentLock = false
+    local lastParryFire = 0
+
+    local function GetParryRemotes()
+        local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+        local items = remotes and remotes:FindFirstChild("Items")
+        local dagger = items and items:FindFirstChild("Parrying Dagger")
+        if not dagger then return nil, nil end
+        return dagger:FindFirstChild("parry"), dagger:FindFirstChild("parryResult")
+    end
+
+    -- Track server parry cooldown & results
+    do
+        local _, parryResult = GetParryRemotes()
+        if parryResult and parryResult:IsA("RemoteEvent") then
+            local prConn
+            prConn = parryResult.OnClientEvent:Connect(function(success, cooldown, permanent, cleared, targetChar)
+                if _G._MiracleHubSession ~= SESSION then
+                    if prConn then prConn:Disconnect() end
+                    return
+                end
+                if targetChar and player.Character and targetChar ~= player.Character then return end
+                if cleared == true then
+                    parryPermanentLock = false
+                    parryCooldownUntil = 0
+                    return
+                end
+                if permanent == true then
+                    parryPermanentLock = true
+                    return
+                end
+                local cd = tonumber(cooldown)
+                if cd and cd > 0 then
+                    parryCooldownUntil = os.clock() + cd
+                end
+                if success == true and States.autoParry then
+                    Notify("Auto Parry", "Parry landed!", Colors.Success, 2)
+                end
+            end)
+        end
+    end
+
+    local function HasParryingDagger(char)
+        if not char then return false end
+        for _, c in ipairs(char:GetChildren()) do
+            if (c:IsA("Tool") or c:IsA("Model")) and (c.Name:lower():find("parry") or c.Name:lower():find("dagger")) then
+                return true
+            end
+        end
+        return player:GetAttribute("EquippedItem") == "Parrying Dagger"
+    end
+
+    local function CanUseParry(char)
+        if not char or not char.Parent then return false end
+        local teamName = player.Team and player.Team.Name or ""
+        if teamName ~= "Survivors" then return false end
+        if not HasParryingDagger(char) then return false end
+        if parryPermanentLock or os.clock() < parryCooldownUntil then return false end
+        if (os.clock() - lastParryFire) < 0.45 then return false end
+
+        local hum = char:FindFirstChildOfClass("Humanoid")
+        local root = char:FindFirstChild("HumanoidRootPart")
+        if not hum or not root or hum.Health <= 0 then return false end
+        if hum.Health < hum.MaxHealth * 0.5 then return false end
+
+        if char:GetAttribute("Trapped")
+            or player:GetAttribute("IsDead")
+            or char:GetAttribute("IsCarried")
+            or char:GetAttribute("IsHooked")
+            or (CollectionService and (CollectionService:HasTag(char, "Silenced") or CollectionService:HasTag(root, "doing action"))) then
+            return false
+        end
+
+        local ci = char:FindFirstChild("CheckInterractable")
+        if ci then
+            for _, attr in ipairs({
+                "isVaulting", "isSliding", "isDroppingPallet",
+                "isRepairing", "isHealing", "isUnhooking", "isExiting",
+            }) do
+                if ci:GetAttribute(attr) then return false end
+            end
+        end
+        return true
+    end
+
+    local function TriggerParry(killerChar)
+        local char = player.Character
+        if not CanUseParry(char) then return false end
+        local parryEvent = GetParryRemotes()
+        if not parryEvent then return false end
+
+        local myRoot = char:FindFirstChild("HumanoidRootPart")
+        if killerChar and myRoot then
+            local kRoot = killerChar:FindFirstChild("HumanoidRootPart")
+            if not kRoot then return false end
+            local dist = (kRoot.Position - myRoot.Position).Magnitude
+            if dist > (States.parryRange or 14) then return false end
+            if States.parryFaceKiller then
+                local lookAt = Vector3.new(kRoot.Position.X, myRoot.Position.Y, kRoot.Position.Z)
+                if (lookAt - myRoot.Position).Magnitude > 0.1 then
+                    pcall(function()
+                        myRoot.CFrame = CFrame.new(myRoot.Position, lookAt)
+                    end)
+                end
+            end
+        end
+
+        lastParryFire = os.clock()
+        local ok = pcall(function()
+            parryEvent:FireServer(char)
+        end)
+        return ok
+    end
+
+    function Logic.ManualParry()
+        local char = player.Character
+        local parryEvent = GetParryRemotes()
+        if not char or not parryEvent then
+            Notify("Parry", "Character or Parry remote not ready!", Colors.Error, 2.5)
+            return
+        end
+        lastParryFire = os.clock()
+        local ok = pcall(function() parryEvent:FireServer(char) end)
+        Notify("Parry", ok and "Fired Parrying Dagger!" or "Failed to fire parry.", ok and Colors.Success or Colors.Error, 2)
+    end
+
+    -- Detector 1: PlaySoundClient on Killer Right Arm / Left Arm / Weapon (basic attack swing)
+    do
+        local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+        local playSoundClient = remotes and remotes:FindFirstChild("PlaySoundClient")
+        if playSoundClient and playSoundClient:IsA("RemoteEvent") then
+            local psConn
+            psConn = playSoundClient.OnClientEvent:Connect(function(_, targetPart)
+                if _G._MiracleHubSession ~= SESSION then
+                    if psConn then psConn:Disconnect() end
+                    return
+                end
+                if not States.autoParry then return end
+                if typeof(targetPart) ~= "Instance" or not targetPart:IsA("BasePart") then return end
+
+                local pname = targetPart.Name
+                local isArmOrWeapon = pname == "Right Arm" or pname == "Left Arm" or targetPart:FindFirstAncestor("Weapon") ~= nil
+                if not isArmOrWeapon then return end
+
+                for _, p in ipairs(Players:GetPlayers()) do
+                    if p ~= player and p.Team and p.Team.Name == "Killer" and p.Character and targetPart:IsDescendantOf(p.Character) then
+                        TriggerParry(p.Character)
+                        break
+                    end
+                end
+            end)
+        end
+    end
+
+    -- Detector 2 & 3: Killer Animator.AnimationPlayed + SwingTrail Watcher
+    local hookedKillers = {}
+    local function HookKillerCharacter(kChar)
+        if not kChar or hookedKillers[kChar] then return end
+        hookedKillers[kChar] = true
+
+        local hum = kChar:FindFirstChildOfClass("Humanoid")
+        local animator = hum and hum:FindFirstChildOfClass("Animator")
+        if animator then
+            local animConn
+            animConn = animator.AnimationPlayed:Connect(function(track)
+                if _G._MiracleHubSession ~= SESSION or not kChar.Parent then
+                    if animConn then animConn:Disconnect() end
+                    return
+                end
+                if not States.autoParry then return end
+                local anim = track and track.Animation
+                local animId = anim and anim.AnimationId or ""
+                local animName = (track and track.Name or ""):lower()
+
+                local isAttack = (Data.PARRY_ATTACK_ANIMS and Data.PARRY_ATTACK_ANIMS[animId])
+                    or animName:find("attack")
+                    or animName:find("slash")
+                    or animName:find("swing")
+                    or animName:find("lunge")
+                    or animName:find("strike")
+
+                if not isAttack and track then
+                    local prio = track.Priority
+                    if prio == Enum.AnimationPriority.Action
+                        or prio == Enum.AnimationPriority.Action2
+                        or prio == Enum.AnimationPriority.Action3
+                        or prio == Enum.AnimationPriority.Action4 then
+                        -- Only treat generic Action anims as attacks when Killer is very close & facing us
+                        local myChar = player.Character
+                        local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
+                        local kRoot = kChar:FindFirstChild("HumanoidRootPart")
+                        if myRoot and kRoot then
+                            local toMe = myRoot.Position - kRoot.Position
+                            if toMe.Magnitude <= (States.parryRange or 14) and toMe.Magnitude > 0.1 then
+                                local dot = kRoot.CFrame.LookVector:Dot(toMe.Unit)
+                                if dot > 0.35 then
+                                    isAttack = true
+                                end
+                            end
+                        end
+                    end
+                end
+
+                if isAttack then
+                    TriggerParry(kChar)
+                end
+            end)
+        end
+
+        -- Watch SwingTrail on Killer's Weapon
+        for _, d in ipairs(kChar:GetDescendants()) do
+            if d:IsA("Trail") and d:GetAttribute("SwingTrail") then
+                local tConn
+                tConn = d:GetPropertyChangedSignal("Enabled"):Connect(function()
+                    if _G._MiracleHubSession ~= SESSION or not d.Parent then
+                        if tConn then tConn:Disconnect() end
+                        return
+                    end
+                    if States.autoParry and d.Enabled then
+                        TriggerParry(kChar)
+                    end
+                end)
+            end
+        end
+    end
+
+    task.spawn(function()
+        while _G._MiracleHubSession == SESSION do
+            if States.autoParry then
+                for _, p in ipairs(Players:GetPlayers()) do
+                    if p ~= player and p.Team and p.Team.Name == "Killer" and p.Character then
+                        pcall(HookKillerCharacter, p.Character)
+                    end
+                end
+            end
+            task.wait(1)
+        end
+    end)
+
     -- ====================== AUTO SKILL CHECK ======================
     local function GetSkillCheckKeyCode()
         local attr = player:GetAttribute("kb_skillcheck")
@@ -695,6 +938,8 @@ return function(ctx)
         ctx.humanoid = humanoid
         flyBody = nil
         Logic._humanoidDefaults = nil
+        parryCooldownUntil = 0
+        parryPermanentLock = false
     end)
 
     ctx.Logic = Logic

@@ -24,7 +24,17 @@ return function(ctx)
             "Automatically hits Generator & Healing skill checks")
         CreateDropdown(skillContent, "Skill Check Zone", Data.SKILL_CHECK_MODES, "skillCheckMode")
 
-        local _, tpContent = CreateSectionCard(" Map Teleports", 2, Colors.Electric)
+        local _, parryContent = CreateSectionCard(" Auto Parry (Parrying Dagger)", 2, Colors.Gold)
+        CreateToggle(parryContent, "Auto Parry", "autoParry",
+            "Auto-parries nearby Killer swings/attacks using Parrying Dagger")
+        CreateSlider(parryContent, "Parry Range", 6, 25, "parryRange", "m")
+        CreateToggle(parryContent, "Auto Face Killer", "parryFaceKiller",
+            "Faces the Killer before triggering parry")
+        CreateActionButton(parryContent, "Test Parry Now", function()
+            Logic.ManualParry()
+        end, Colors.Gold)
+
+        local _, tpContent = CreateSectionCard(" Map Teleports", 3, Colors.Electric)
         CreateActionButton(tpContent, "Teleport to Nearest Unfinished Gen", function()
             Logic.TeleportToNearest("Generators", "Unfinished Generator", function(gen)
                 return gen:GetAttribute("Completed") ~= true

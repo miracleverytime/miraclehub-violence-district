@@ -93,7 +93,7 @@ return function(ctx)
 
     -- ====================== SEARCH KEYWORDS ======================
     ctx.SEARCH_ITEMS = {
-        {"skill", "Survivor"}, {"check", "Survivor"}, {"gen", "Survivor"}, {"generator", "Survivor"}, {"pallet", "Survivor"}, {"gate", "Survivor"}, {"exit", "Survivor"}, {"teleport", "Survivor"},
+        {"skill", "Survivor"}, {"check", "Survivor"}, {"parry", "Survivor"}, {"dagger", "Survivor"}, {"tangkis", "Survivor"}, {"gen", "Survivor"}, {"generator", "Survivor"}, {"pallet", "Survivor"}, {"gate", "Survivor"}, {"exit", "Survivor"}, {"teleport", "Survivor"},
         {"esp", "Visuals"}, {"killer", "Visuals"}, {"survivor", "Visuals"}, {"hook", "Visuals"}, {"window", "Visuals"}, {"gate", "Visuals"}, {"darkness", "Visuals"}, {"bright", "Visuals"},
         {"walk", "Misc"}, {"speed", "Misc"}, {"fly", "Misc"}, {"jump", "Misc"},
         {"settings", "Settings"}, {"config", "Settings"}, {"ultralow", "Settings"}, {"cursor", "Settings"}, {"mouse", "Settings"},
@@ -101,13 +101,14 @@ return function(ctx)
 
     -- ====================== ACTIVE LOOPS TRACKING ======================
     ctx.ACTIVE_LOOP_KEYS = {
-        "autoSkillCheck",
+        "autoSkillCheck", "autoParry",
         "espKiller", "espSurvivors", "espGenerators", "espPallets", "espHooks", "espWindows", "espGates",
         "noDarkness", "fullBright", "noFog", "noShadows",
         "fly", "lockWalkSpeed", "lockJumpPower", "infiniteJump", "antiAfk",
     }
     ctx.ACTIVE_LOOP_LABELS = {
         autoSkillCheck = "Auto Skill Check",
+        autoParry      = "Auto Parry",
         espKiller      = "Killer ESP",
         espSurvivors   = "Survivor ESP",
         espGenerators  = "Generator ESP",
@@ -132,6 +133,13 @@ return function(ctx)
         "Great (102-116)",
         "Good (116-159)",
     }
+    Data.PARRY_ATTACK_ANIMS = {
+        ["rbxassetid://113691709436161"] = true, -- Slasher swing
+        ["rbxassetid://75618342544502"]  = true, -- Killer basic attack
+        ["rbxassetid://79310600168078"]  = true, -- Killer frenzy attack
+        ["rbxassetid://93902163029544"]  = true, -- Killer lunge hold
+        ["rbxassetid://104540716539347"] = true, -- Killer frenzy lunge hold
+    }
     ctx.Data = Data
 
     -- ====================== REMOTE REFERENCES ======================
@@ -144,6 +152,9 @@ return function(ctx)
         -- Survivor
         autoSkillCheck  = false,
         skillCheckMode  = "Great (102-116)",
+        autoParry       = false,
+        parryRange      = 14,
+        parryFaceKiller = true,
         -- Visuals / ESP
         espKiller       = false,
         espSurvivors    = false,
