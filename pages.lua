@@ -96,6 +96,8 @@ return function(ctx)
     -- ====================== PAGE 4: SETTINGS ======================
     ctx.registerPage("Settings", function()
         local _, genContent = CreateSectionCard(" General", 1, Colors.Accent)
+        CreateToggle(genContent, "Unlock Cursor When Hub Open", "unlockCursor",
+            "Shows & unlocks mouse cursor on Desktop while Hub is open ([Insert] to toggle)")
         CreateToggle(genContent, "Show Notifications", "showNotifications")
         CreateToggle(genContent, "Minimize to Tray (close button)", "minimizeToTray")
 

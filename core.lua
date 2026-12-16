@@ -96,7 +96,7 @@ return function(ctx)
         {"skill", "Survivor"}, {"check", "Survivor"}, {"gen", "Survivor"}, {"generator", "Survivor"}, {"pallet", "Survivor"}, {"gate", "Survivor"}, {"exit", "Survivor"}, {"teleport", "Survivor"},
         {"esp", "Visuals"}, {"killer", "Visuals"}, {"survivor", "Visuals"}, {"hook", "Visuals"}, {"window", "Visuals"}, {"gate", "Visuals"}, {"darkness", "Visuals"}, {"bright", "Visuals"},
         {"walk", "Misc"}, {"speed", "Misc"}, {"fly", "Misc"}, {"jump", "Misc"},
-        {"settings", "Settings"}, {"config", "Settings"}, {"ultralow", "Settings"},
+        {"settings", "Settings"}, {"config", "Settings"}, {"ultralow", "Settings"}, {"cursor", "Settings"}, {"mouse", "Settings"},
     }
 
     -- ====================== ACTIVE LOOPS TRACKING ======================
@@ -168,6 +168,7 @@ return function(ctx)
         antiAfk           = true,
         minimizeToTray    = false,
         showNotifications = true,
+        unlockCursor      = true,
     }
 
     return ctx

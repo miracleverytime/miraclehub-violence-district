@@ -22,6 +22,91 @@ return function(ctx)
     local VIM = nil
     pcall(function() VIM = game:GetService("VirtualInputManager") end)
 
+    -- ====================== DESKTOP CURSOR UNLOCK (IN-MATCH) ======================
+    -- Violence District locks MouseBehavior=LockCenter & MouseIconEnabled=false in-match.
+    -- Automatically unlock & show cursor while MiracleHub MainFrame is visible on Desktop,
+    -- and restore LockCenter seamlessly when minimized ([Insert] or minimize button).
+    if not ctx.isMobile then
+        local cursorBindName = "MiracleVD_Cursor_" .. tostring(SESSION)
+        local modalBtn = nil
+        local wasUnlocked = false
+
+        local function ensureModalBtn()
+            if modalBtn and modalBtn.Parent then return modalBtn end
+            local mf = ctx.MainFrame
+            if not mf or not mf.Parent then return nil end
+            local existing = mf:FindFirstChild("MiracleCursorModal")
+            if existing then
+                modalBtn = existing
+                return modalBtn
+            end
+            local btn = Instance.new("TextButton")
+            btn.Name = "MiracleCursorModal"
+            btn.Size = UDim2.new(0, 1, 0, 1)
+            btn.Position = UDim2.new(0, 0, 0, 0)
+            btn.BackgroundTransparency = 1
+            btn.Text = ""
+            btn.Active = false
+            btn.Selectable = false
+            btn.AutoButtonColor = false
+            btn.Modal = true
+            btn.Visible = false
+            btn.ZIndex = 1
+            btn.Parent = mf
+            modalBtn = btn
+            return modalBtn
+        end
+
+        local function restoreGameCursorIfInMatch()
+            local teamName = player.Team and player.Team.Name or ""
+            if teamName == "Survivors" or teamName == "Killer" then
+                pcall(function()
+                    UserInputService.MouseIconEnabled = false
+                    UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter
+                end)
+            end
+        end
+
+        RunService:BindToRenderStep(cursorBindName, Enum.RenderPriority.Last.Value + 5, function()
+            local guiAlive = ctx.ScreenGui and ctx.ScreenGui.Parent ~= nil
+            if _G._MiracleHubSession ~= SESSION or not guiAlive then
+                pcall(function() RunService:UnbindFromRenderStep(cursorBindName) end)
+                if modalBtn then
+                    pcall(function() modalBtn:Destroy() end)
+                    modalBtn = nil
+                end
+                if wasUnlocked then
+                    wasUnlocked = false
+                    restoreGameCursorIfInMatch()
+                end
+                return
+            end
+
+            local mf = ctx.MainFrame
+            local isHubOpen = mf ~= nil and mf.Parent ~= nil and mf.Visible and (not ctx.Sidebar or ctx.Sidebar.Visible)
+
+            if States.unlockCursor and isHubOpen then
+                local btn = ensureModalBtn()
+                if btn then
+                    btn.Modal = true
+                    btn.Visible = true
+                end
+                UserInputService.MouseIconEnabled = true
+                UserInputService.MouseBehavior = Enum.MouseBehavior.Default
+                wasUnlocked = true
+            else
+                if modalBtn and modalBtn.Parent then
+                    modalBtn.Modal = false
+                    modalBtn.Visible = false
+                end
+                if wasUnlocked then
+                    wasUnlocked = false
+                    restoreGameCursorIfInMatch()
+                end
+            end
+        end)
+    end
+
     -- ====================== AUTO SKILL CHECK ======================
     local function GetSkillCheckKeyCode()
         local attr = player:GetAttribute("kb_skillcheck")
